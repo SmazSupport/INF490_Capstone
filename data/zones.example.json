@@ -1,0 +1,22 @@
+{
+  "port_zones": {
+    "MDF-SW01": {
+      "1": "Back Office",
+      "2": "Lobby",
+      "3": "Front Desk"
+    }
+  },
+  "infra_ports": {
+    "MDF-SW01": {
+      "47": "IDF2-SW01",
+      "48": "LOBBY-AP01"
+    }
+  },
+  "ap_zones": {
+    "LOBBY-AP01": "Lobby"
+  },
+  "mac_zones": {},
+  "switch_zones": {
+    "IDF2-SW01": "Floor 2"
+  }
+}

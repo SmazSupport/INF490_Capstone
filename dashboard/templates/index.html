@@ -1,0 +1,300 @@
+{% extends "base.html" %}
+{% block title %}Overview — {{ org_name }}{% endblock %}
+
+{% block content %}
+<div class="summary">
+    <div class="card">
+        <div class="card-label">Guest Wi-Fi</div>
+        <div class="card-value pink" id="seg-guest-online">{{ segments.guest.online }}</div>
+        <div class="card-sub">of {{ segments.guest.total }} on guest Wi-Fi</div>
+    </div>
+    <div class="card">
+        <div class="card-label">Staff Network</div>
+        <div class="card-value blue" id="seg-staff-online">{{ segments.staff.online }}</div>
+        <div class="card-sub">of {{ segments.staff.total }} devices · back office</div>
+    </div>
+    <div class="card">
+        <div class="card-label">PMS / POS</div>
+        <div class="card-value green" id="seg-pos-online">{{ segments.pos.online }}</div>
+        <div class="card-sub">of {{ segments.pos.total }} systems online</div>
+    </div>
+    <div class="card">
+        <div class="card-label">Building Systems</div>
+        <div class="card-value teal" id="seg-iot-online">{{ segments.iot.online }}</div>
+        <div class="card-sub">IoT · voice · CCTV ({{ segments.iot.total }})</div>
+    </div>
+    <div class="card">
+        <div class="card-label">Active Alerts</div>
+        <div class="card-value amber" id="card-alerts">{{ alerts|length }}</div>
+        <div class="card-sub">Unacknowledged</div>
+    </div>
+    <div class="card spark-card">
+        <div>
+            <div class="card-label">Devices online — 48h</div>
+            <div class="card-value" style="font-size:0.95rem" id="spark-now">—</div>
+        </div>
+        <svg id="sparkline" preserveAspectRatio="none" viewBox="0 0 100 40"></svg>
+    </div>
+</div>
+
+<div class="panels">
+    <div class="panel">
+        <div class="panel-title">WAN Uplink</div>
+        <div class="uplink" id="uplink-card"><div class="panel-sub">checking…</div></div>
+        <svg id="uplink-spark" preserveAspectRatio="none" viewBox="0 0 100 28" class="uplink-spark"></svg>
+    </div>
+    <div class="panel">
+        <div class="panel-title">PCI Segment — POS Systems</div>
+        <div class="pci {{ 'ok' if pci.compliant else 'warn' }}">
+            <div class="pci-value">{{ pci.online }}/{{ pci.devices }} <span>systems online</span></div>
+            {% if pci.compliant %}
+            <div class="pci-sub">All POS-segment devices approved · no unregistered clients on business VLANs</div>
+            {% else %}
+            <div class="pci-sub">⚠ {{ pci.unapproved }} unapproved device{{ 's' if pci.unapproved != 1 }} on business VLANs — review required</div>
+            {% endif %}
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-title">Wi-Fi Coverage <span class="panel-sub">— clients per access point</span></div>
+        <div class="ap-load">
+        {% for a in ap_load %}
+            <div class="ap-load-item {{ 'idle' if not a.clients }}"><span>{{ a.name.split('-', 1)[-1] }}</span><b>{{ a.clients }}</b></div>
+        {% endfor %}
+        </div>
+    </div>
+    <div class="panel">
+        <div class="panel-title">Top Talkers <span class="panel-sub">— current window</span></div>
+        <div id="top-talkers"><div class="panel-sub">loading…</div></div>
+    </div>
+</div>
+
+<h2>Alerts <span class="count" id="alert-count">{{ alerts|length }}</span>
+    <span class="spacer"></span>
+    <button class="link-btn danger" onclick="ackAll(this)">Acknowledge all</button>
+</h2>
+<div class="alerts-grid" id="alerts-grid">
+{% for a in alerts %}
+    <div class="alert-card {{ a['alert_type'] }}">
+        <div class="alert-left">
+            <span class="alert-badge {{ a['alert_type'] }}">{{ a['alert_type']|replace('_', ' ') }}</span>
+            <span class="msg">{{ a['message'] }}</span>
+        </div>
+        <span class="alert-time">{{ a['created_at'][:19].replace('T', ' ') }}</span>
+        <span class="alert-actions">
+            {% if a['alert_type'] == 'rogue_device' %}
+            <button class="mini-btn green" title="Mark as known device" onclick="whitelistDevice('{{ a['mac'] }}', this)">WL</button>
+            {% endif %}
+            <button class="mini-btn" onclick="ackAlert({{ a['id'] }}, this)">ACK</button>
+        </span>
+    </div>
+{% else %}
+    <div class="alert-none">No active alerts.</div>
+{% endfor %}
+</div>
+
+<h2>Device Inventory <span class="count" id="device-count">{{ devices|length }}</span>
+    <span class="spacer"></span>
+    <button class="link-btn" onclick="exportCSV(filteredRows, 'property-device-inventory.csv')">Export CSV</button>
+</h2>
+<div class="toolbar">
+    <div class="search-box">
+        <span>⌕</span>
+        <input id="search-input" type="text" placeholder="Search name, MAC, IP, manufacturer…">
+        <span class="kbd">/</span>
+    </div>
+    {% for s in segment_list %}
+    <button class="chip active seg-{{ s.role }}" data-vlan="{{ s.vlan }}">VLAN {{ s.vlan }} · {{ s.name }}</button>
+    {% endfor %}
+</div>
+<div class="table-wrap">
+<table id="inventory-table">
+    <tr>
+        <th>Status</th><th>Device</th><th>MAC Address</th><th>IP Address</th>
+        <th>Segment</th><th>Port</th><th>Zone</th><th>Manufacturer</th><th>Last Seen</th>
+    </tr>
+    {% for d in devices %}
+    <tr class="clickable device-row" data-mac="{{ d['mac'] }}"
+        data-vlan="{{ d['vlan'] }}"
+        data-search="{{ (d['name'] or '') ~ ' ' ~ d['mac'] ~ ' ' ~ (d['ip'] or '') ~ ' ' ~ (d['manufacturer'] or '') ~ ' ' ~ (d['zone'] or '') ~ ' ' ~ d['segment'] }}">
+        <td><div class="status-cell"><span class="dot {{ d['status'] }}"></span>{{ d['status'] }}</div></td>
+        <td>{% if d['name'] %}<span class="device-name">{{ d['name'] }}</span>
+            {% else %}<span class="device-name unknown">Unknown Device</span>{% endif %}</td>
+        <td><span class="mac">{{ d['mac'] }}</span></td>
+        <td><span class="ip">{{ d['ip'] or '—' }}</span></td>
+        <td><span class="vlan-tag seg-{{ d['role'] or 'unknown' }}" title="VLAN {{ d['vlan'] or 'unassigned' }}">{{ d['segment'] }}</span></td>
+        <td><span class="port">{{ d['switch_port'] or ('WiFi' if d['wireless']) or '—' }}</span></td>
+        <td><span class="zone-tag">{{ d['zone'] or '—' }}</span></td>
+        <td><span class="mfg">{{ d['manufacturer'] or '—' }}</span></td>
+        <td><span class="time">{{ d['last_seen'][:19].replace('T', ' ') }}</span></td>
+    </tr>
+    {% endfor %}
+</table>
+</div>
+
+<h2>Recent Activity <span class="count">{{ changes|length }}</span></h2>
+<div class="table-wrap history-table">
+<table>
+    <tr><th>Device</th><th>Field</th><th>Change</th><th>Time</th></tr>
+    {% for c in changes %}
+    <tr>
+        <td><span class="mac">{{ c['mac'] }}</span></td>
+        <td><span class="field-badge">{{ c['field'] }}</span></td>
+        <td>
+            <span class="change-old {{ 'sensitive' if c['field'] == 'ip' }}">{{ c['old_value'] }}</span>
+            <span class="change-arrow">→</span>
+            <span class="change-new {{ 'sensitive' if c['field'] == 'ip' }}">{{ c['new_value'] }}</span>
+        </td>
+        <td><span class="time">{{ c['changed_at'][:19].replace('T', ' ') }}</span></td>
+    </tr>
+    {% endfor %}
+</table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let filteredRows = [];
+
+function applyFilters() {
+    const q = ($("#search-input").value || "").toLowerCase();
+    const chipVlans = new Set($$(".chip[data-vlan]").map((c) => c.dataset.vlan));
+    const activeVlans = new Set($$(".chip.active").map((c) => c.dataset.vlan));
+    let shown = 0;
+    filteredRows = [];
+    $$(".device-row").forEach((row) => {
+        const vlanOk = !chipVlans.has(row.dataset.vlan) || activeVlans.has(row.dataset.vlan);
+        const textOk = !q || row.dataset.search.toLowerCase().includes(q);
+        const show = vlanOk && textOk;
+        row.style.display = show ? "" : "none";
+        if (show) shown++;
+        if (show && !q && activeVlans.size === 5) {
+            filteredRows.push({
+                status: row.cells[0].innerText.trim(),
+                name: row.cells[1].innerText.trim(),
+                mac: row.dataset.mac,
+                ip: row.cells[3].innerText.trim(),
+                vlan: row.dataset.vlan,
+                port: row.cells[5].innerText.trim(),
+                zone: row.cells[6].innerText.trim(),
+                manufacturer: row.cells[7].innerText.trim(),
+                last_seen: row.cells[8].innerText.trim(),
+            });
+        }
+    });
+    $("#device-count").textContent = shown;
+}
+
+$$(".chip").forEach((chip) => chip.onclick = () => { chip.classList.toggle("active"); applyFilters(); });
+$("#search-input").oninput = applyFilters;
+$$(".device-row").forEach((r) => r.onclick = () => openDrawer(r.dataset.mac));
+applyFilters();
+
+/* Sparkline: devices online over the last 48h */
+async function drawSpark() {
+    try {
+        const data = await api("/api/presence");
+        if (!data.length) return;
+        const pts = data.map((p) => p.online);
+        $("#spark-now").textContent = `${pts[pts.length - 1]} now`;
+        const min = Math.min(...pts), max = Math.max(...pts);
+        const span = max - min || 1;
+        const coords = pts.map((v, i) => [
+            (i / (pts.length - 1)) * 100,
+            38 - ((v - min) / span) * 34,
+        ]);
+        const line = coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+        const svg = $("#sparkline");
+        svg.innerHTML = `
+            <defs><linearGradient id="sg" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#4ade80" stop-opacity="0.35"/>
+                <stop offset="1" stop-color="#4ade80" stop-opacity="0"/>
+            </linearGradient></defs>
+            <polygon points="0,40 ${line} 100,40" fill="url(#sg)"/>
+            <polyline points="${line}" fill="none" stroke="#4ade80" stroke-width="1.5" vector-effect="non-scaling-stroke"/>`;
+    } catch { /* keep placeholder */ }
+}
+drawSpark();
+
+/* WAN uplink card + latency sparkline */
+async function drawUplink() {
+    try {
+        const u = await api("/api/uplink");
+        const wan = (u.statuses || []).find((s) => s.interface === "wan1") || {};
+        const cell = (u.statuses || []).find((s) => s.interface !== "wan1") || {};
+        const el = $("#uplink-card");
+        if (wan.interface) {
+            el.innerHTML = `
+                <div class="uplink-main"><span class="dot online"></span><b>WAN 1</b>
+                    <span class="uplink-plan">primary circuit · ${esc(wan.status || "active")}</span></div>
+                <div class="uplink-stats">
+                    <span>${esc(String(wan.latency ?? "—"))} ms latency</span>
+                    <span>${esc(String(wan.loss ?? 0))}% loss</span>
+                    <span class="sensitive">${esc(wan.publicIp || "")}</span>
+                </div>
+                <div class="uplink-failover">Backup uplink <span class="standby">${esc(cell.status || "none")}</span></div>`;
+        } else {
+            el.innerHTML = '<div class="panel-sub">No uplink data yet.</div>';
+        }
+        const pts = (u.latency || []).map((p) => p.ms);
+        if (pts.length > 1) {
+            const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+            const line = pts.map((v, i) => `${((i / (pts.length - 1)) * 100).toFixed(1)},${(26 - ((v - min) / span) * 22).toFixed(1)}`).join(" ");
+            $("#uplink-spark").innerHTML = `<polyline points="${line}" fill="none" stroke="#dcb96d" stroke-width="1.4" vector-effect="non-scaling-stroke"/>`;
+        }
+    } catch { /* keep placeholder */ }
+}
+drawUplink();
+setInterval(drawUplink, 30000);
+
+/* Top talkers by download usage */
+async function drawTalkers() {
+    try {
+        const devices = await api("/api/devices");
+        const top = devices.filter((d) => d.status === "online" && d.usage_recv)
+            .sort((a, b) => b.usage_recv - a.usage_recv).slice(0, 5);
+        const max = top[0]?.usage_recv || 1;
+        $("#top-talkers").innerHTML = top.map((d) => `
+            <div class="talker clickable" data-mac="${esc(d.mac)}">
+                <span class="talker-name${d.name ? "" : " sensitive"}">${esc(d.name || d.mac)}</span>
+                <span class="talker-bar"><i style="width:${Math.round((d.usage_recv / max) * 100)}%"></i></span>
+                <span class="talker-val">${fmtKB(d.usage_recv)}</span>
+            </div>`).join("") || '<div class="panel-sub">No usage data.</div>';
+        $$("#top-talkers .talker").forEach((t) => t.onclick = () => openDrawer(t.dataset.mac));
+    } catch { /* transient */ }
+}
+drawTalkers();
+
+/* Live refresh of cards + alert grid without a full page reload */
+window.onAlertsChanged = async () => {
+    try {
+        const s = await api("/api/summary");
+        const seg = s.segments || {};
+        const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+        set("#seg-staff-online", seg.staff?.online ?? 0);
+        set("#seg-pos-online", seg.pos?.online ?? 0);
+        set("#seg-iot-online", seg.iot?.online ?? 0);
+        set("#seg-guest-online", seg.guest?.online ?? 0);
+        $("#card-alerts").textContent = s.unacked_alerts;
+        $("#alert-count").textContent = s.unacked_alerts;
+        const alerts = await api("/api/alerts?unacked=1");
+        const grid = $("#alerts-grid");
+        if (!alerts.length) {
+            grid.innerHTML = '<div class="alert-none">No active alerts.</div>';
+            return;
+        }
+        grid.innerHTML = alerts.map((a) => `
+            <div class="alert-card ${a.alert_type}">
+                <div class="alert-left">
+                    <span class="alert-badge ${a.alert_type}">${a.alert_type.replace("_", " ")}</span>
+                    <span class="msg">${esc(a.message)}</span>
+                </div>
+                <span class="alert-time">${fmtTime(a.created_at)}</span>
+                <span class="alert-actions">
+                    ${a.alert_type === "rogue_device" ? `<button class="mini-btn green" onclick="whitelistDevice('${a.mac}', this)">WL</button>` : ""}
+                    <button class="mini-btn" onclick="ackAlert(${a.id}, this)">ACK</button>
+                </span>
+            </div>`).join("");
+    } catch { /* transient */ }
+};
+</script>
+{% endblock %}

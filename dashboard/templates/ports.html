@@ -1,0 +1,59 @@
+{% extends "base.html" %}
+{% block title %}Switch Ports — {{ org_name }}{% endblock %}
+
+{% block content %}
+<h2>Switch Port Map <span class="count" id="port-count">—</span></h2>
+<p class="section-desc">Physical port occupancy across the MDF and floor IDF switches. Click an occupied port for device details.</p>
+<div id="switches"></div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function drawPorts() {
+    try {
+        const [switches, devices] = await Promise.all([api("/api/switches"), api("/api/devices")]);
+        devicesCache = devices;
+        const host = $("#switches");
+        host.innerHTML = "";
+
+        let occupied = 0;
+        for (const sw of switches) {
+            const block = document.createElement("div");
+            block.className = "switch-block";
+            const cells = sw.ports.map((p) => {
+                if (p.state === "empty") {
+                    return `<div class="port-cell" title="Port ${p.n} — vacant${p.zone ? ` (${p.zone})` : ""}">
+                        <div class="pnum">${p.n}</div><div class="pdev" style="color:#334155">—</div></div>`;
+                }
+                if (p.state === "uplink" || p.state === "ap") {
+                    occupied++;
+                    return `<div class="port-cell ${p.state}" title="Port ${p.n} — ${esc(p.label)} (${p.state === "ap" ? "access point, PoE" : "uplink"} trunk)">
+                        <div class="pnum">${p.n}</div><div class="pdev">${esc(shortName(p.label))}</div><div class="pvlan">${p.state === "ap" ? "PoE · trunk" : "uplink"}</div></div>`;
+                }
+                occupied++;
+                const d = p.device;
+                return `<div class="port-cell occupied ${p.state} v-${d.role || "unknown"}" data-mac="${d.mac}"
+                        title="${d.name || "Unknown device"} · ${d.mac} · ${d.ip || "no IP"} · ${p.zone || "zone unmapped"}">
+                        <div class="pnum">${p.n}</div>
+                        <div class="pdev">${esc(shortName(d.name) || "Unknown")}</div>
+                        <div class="pvlan">${p.state === "down" ? "DOWN" : `VLAN ${d.vlan}`}</div></div>`;
+            }).join("");
+            block.innerHTML = `
+                <div class="switch-head">
+                    <span class="name">${sw.name}</span>
+                    <span class="model">${esc(sw.location)} · ${sw.model} · ${sw.serial} · ${sw.ports.filter((p) => p.state !== "empty").length}/${sw.ports.length} ports in use</span>
+                </div>
+                <div class="port-grid">${cells}</div>`;
+            host.appendChild(block);
+        }
+        $("#port-count").textContent = `${occupied} occupied`;
+        $$(".port-cell.occupied").forEach((c) => c.onclick = () => openDrawer(c.dataset.mac));
+    } catch (e) {
+        $("#switches").innerHTML = '<p class="section-desc">Unable to load switch data.</p>';
+    }
+}
+drawPorts();
+setInterval(drawPorts, 15000);
+window.drawPorts = drawPorts;
+</script>
+{% endblock %}

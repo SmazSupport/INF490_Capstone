@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sign in — {{ org_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body class="login-body">
+    <div class="login-card">
+        <div class="login-logo">{{ org_name[:2]|upper }}</div>
+        <h1>{{ org_name }}</h1>
+        <div class="sub">Property Network Operations · Internal IT system</div>
+
+        {% if error %}<div class="login-error">{{ error }}</div>{% endif %}
+
+        <form method="post">
+            <label for="username">Username</label>
+            <input type="text" id="username" name="username" autofocus autocomplete="username" required>
+
+            <label for="password">Password</label>
+            <input type="password" id="password" name="password" autocomplete="current-password" required>
+
+            <div class="login-row">
+                <label style="display:flex;align-items:center;gap:6px;margin:0;cursor:pointer;">
+                    <input type="checkbox" name="remember"> Remember me
+                </label>
+            </div>
+            <button class="login-btn" type="submit">Sign in</button>
+        </form>
+
+        <div class="login-foot">{{ org_name }}</div>
+    </div>
+</body>
+</html>

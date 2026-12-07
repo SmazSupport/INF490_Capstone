@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>NOC Board — {{ org_name }}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <style>
+        body { background: #0a0805; overflow-x: hidden; }
+    </style>
+</head>
+<body>
+<div class="wb">
+    <div class="wb-head">
+        <div>
+            <div class="wb-title">{{ org_name }} — Network Operations</div>
+            <div class="wb-sub" id="wb-prop">Property · loading…</div>
+        </div>
+        <div class="wb-clock" id="wb-clock">--:--</div>
+    </div>
+    <div class="wb-grid">
+        <div class="wb-card"><div class="wb-k">Devices Online</div><div class="wb-v" id="wb-online">—</div><div class="wb-sub" id="wb-total"></div></div>
+        <div class="wb-card"><div class="wb-k">Guest Wi-Fi</div><div class="wb-v" id="wb-guests">—</div><div class="wb-sub" id="wb-peak"></div></div>
+        <div class="wb-card"><div class="wb-k">Active Alerts</div><div class="wb-v" id="wb-alerts">—</div><div class="wb-sub">unacknowledged</div></div>
+        <div class="wb-card"><div class="wb-k">WAN Uplink</div><div class="wb-v" id="wb-wan" style="font-size:1.4rem">—</div><div class="wb-sub" id="wb-wan-sub"></div></div>
+        <div class="wb-card wide"><div class="wb-k">Devices Online — 48h</div><svg class="wb-spark" id="wb-spark" preserveAspectRatio="none" viewBox="0 0 200 50"></svg></div>
+        <div class="wb-card"><div class="wb-k">Segments</div><div class="wb-list" id="wb-segs"></div></div>
+        <div class="wb-card"><div class="wb-k">Top Talkers</div><div class="wb-list" id="wb-talkers"></div></div>
+        <div class="wb-card wide"><div class="wb-k">Latest Alerts</div><div class="wb-list" id="wb-alert-feed"></div></div>
+        <div class="wb-card wide"><div class="wb-k">Core Infrastructure</div><div class="wb-list" id="wb-core"></div></div>
+    </div>
+    <div class="wb-sub" style="margin-top:18px" id="wb-updated">last refresh —</div>
+</div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script>try { if (localStorage.getItem(PRIVACY_KEY) === "1") document.body.classList.add("privacy"); } catch { /* ignore */ }</script>
+<script>
+function tick() {
+    const d = new Date();
+    $("#wb-clock").textContent = d.toTimeString().slice(0, 5);
+}
+setInterval(tick, 1000); tick();
+
+function fmtKBLocal(kb) {
+    if (kb == null) return "—";
+    if (kb >= 1048576) return (kb / 1048576).toFixed(1) + " GB";
+    if (kb >= 1024) return (kb / 1024).toFixed(1) + " MB";
+    return Math.round(kb) + " KB";
+}
+
+async function refresh() {
+    try {
+        const [s, presence, uplink, devices, nets] = await Promise.all([
+            api("/api/summary"), api("/api/presence"), api("/api/uplink"),
+            api("/api/devices"), api("/api/networks"),
+        ]);
+        const cur = nets.find((n) => n.id === currentNetwork()) || nets[0];
+        $("#wb-prop").textContent = cur ? (cur.property?.name || cur.name) : "";
+        const online = $("#wb-online");
+        online.textContent = s.online; online.className = "wb-v " + (s.offline ? "warn" : "good");
+        $("#wb-total").textContent = `of ${s.total} devices`;
+        $("#wb-guests").textContent = s.segments?.guest?.online ?? 0;
+        $("#wb-peak").textContent = `24h peak ${s.guest_peak_24h ?? "—"}`;
+        const al = $("#wb-alerts");
+        al.textContent = s.unacked_alerts; al.className = "wb-v " + (s.unacked_alerts ? "bad" : "good");
+        const wan = (uplink.statuses || []).find((x) => x.interface === "wan1") || {};
+        $("#wb-wan").textContent = wan.interface ? (wan.status === "active" ? "Online" : wan.status) : "—";
+        $("#wb-wan-sub").textContent = wan.interface ? `${wan.latency ?? "—"} ms · ${wan.loss ?? 0}% loss` : "no data";
+        // presence spark
+        const pts = (presence || []).map((p) => p.online);
+        if (pts.length > 1) {
+            const min = Math.min(...pts), max = Math.max(...pts), span = max - min || 1;
+            const line = pts.map((v, i) => `${((i / (pts.length - 1)) * 200).toFixed(1)},${(47 - ((v - min) / span) * 42).toFixed(1)}`).join(" ");
+            $("#wb-spark").innerHTML = `<polyline points="${line}" fill="none" stroke="#dcb96d" stroke-width="1.6" vector-effect="non-scaling-stroke"/>`;
+        }
+        // segments
+        $("#wb-segs").innerHTML = Object.entries(s.segments || {}).map(([v, seg]) =>
+            `<div class="row"><span>${esc(seg.name)}</span><span class="r">${seg.online}/${seg.total}</span></div>`).join("");
+        // talkers
+        const top = devices.filter((d) => d.status === "online" && d.usage_recv)
+            .sort((a, b) => b.usage_recv - a.usage_recv).slice(0, 5);
+        $("#wb-talkers").innerHTML = top.map((d) =>
+            `<div class="row"><span${d.name ? "" : ' class="sensitive"'}>${esc(d.name || d.mac)}</span><span class="r">↓ ${fmtKBLocal(d.usage_recv)}</span></div>`).join("");
+        // core
+        $("#wb-core").innerHTML = `<div class="row"><span>Gateway / switches / APs</span><span class="r">${s.core.gateway} · ${s.core.switch} · ${s.core.ap}</span></div>
+            <div class="row"><span>PCI segment</span><span class="r">${s.pci?.compliant ? "compliant" : "REVIEW"}</span></div>
+            <div class="row"><span>Controller latency</span><span class="r">${s.last_poll?.api_latency_ms ? Math.round(s.last_poll.api_latency_ms) + " ms" : "—"}</span></div>`;
+        // alert feed
+        const alerts = await api("/api/alerts");
+        $("#wb-alert-feed").innerHTML = alerts.slice(0, 4).map((a) =>
+            `<div class="row"><span>${esc(a.message)}</span><span class="r">${fmtTime(a.created_at).slice(5, 16)}</span></div>`).join("")
+            || '<div class="row"><span>No recent alerts.</span></div>';
+        $("#wb-updated").textContent = "last refresh " + new Date().toTimeString().slice(0, 8) + " · auto-refresh 30s";
+    } catch (e) { /* keep last good frame */ }
+}
+refresh();
+setInterval(refresh, 30000);
+</script>
+</body>
+</html>

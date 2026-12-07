@@ -1,0 +1,144 @@
+{% extends "base.html" %}
+{% block title %}Property Map — {{ org_name }}{% endblock %}
+
+{% block content %}
+<h2>Property Network Map <span class="count" id="topo-count">—</span></h2>
+<div class="topo-wrap">
+    <svg class="topo-svg" id="topo-svg" viewBox="0 0 1200 1010"></svg>
+    <div class="topo-legend">
+        <span class="leg-item"><span class="leg-swatch" style="background:#8cb86a"></span> Online</span>
+        <span class="leg-item"><span class="leg-swatch" style="background:#d67d68"></span> Offline / alerting</span>
+        <span class="leg-item"><span class="leg-swatch" style="border:1px dashed #a79c8c;background:none"></span> Wireless client</span>
+        <span class="leg-item"><span class="leg-swatch" style="background:#82b9d9"></span> Infrastructure</span>
+        <span class="leg-item" style="color:#6f6455">Click any device for details · auto-refresh 15 s</span>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+/* --- Zone layout (wider viewBox 1200 x 720) --- */
+const ZONES = {
+    "Lobby":              { x: 20,  y: 20,  w: 300, h: 300 },
+    "Front Desk":         { x: 340, y: 20,  w: 300, h: 300 },
+    "Conference Room":    { x: 660, y: 20,  w: 290, h: 300 },
+    "Kitchen & Bar":      { x: 20,  y: 340, w: 300, h: 320 },
+    "Floor 1 Guest Wing": { x: 340, y: 340, w: 610, h: 320 },
+    "Floor 2":            { x: 20,  y: 680, w: 570, h: 310 },
+    "Floor 3":            { x: 610, y: 680, w: 570, h: 310 },
+    "IDF / Back Office":  { x: 970, y: 20,  w: 210, h: 640 },
+};
+const NS  = "http://www.w3.org/2000/svg";
+const svg = $("#topo-svg");
+
+function el(tag, attrs, text) {
+    const e = document.createElementNS(NS, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text != null) e.textContent = text;
+    return e;
+}
+
+function initials(name) {
+    if (!name) return "?";
+    return shortName(name).split("-")[0].slice(0, 2).toUpperCase();
+}
+
+/* Truncate label to fit inside 80 px columns */
+function trimLabel(s, max) {
+    max = max || 10;
+    return s.length > max ? s.slice(0, max - 1) + "\u2026" : s;
+}
+
+async function drawTopology() {
+    try {
+        const [devices, infra, alerts] = await Promise.all([
+            api("/api/devices"),
+            api("/api/network-devices"),
+            api("/api/alerts?unacked=1"),
+        ]);
+        devicesCache = devices;
+        const rogueMacs = new Set(alerts.filter((a) => a.alert_type === "rogue_device").map((a) => a.mac));
+        svg.innerHTML = "";
+
+        /* Bucket devices into zones */
+        const byZone = {};
+        for (const d of devices) {
+            const z = d.zone || "IDF / Back Office";
+            (byZone[z] = byZone[z] || []).push(d);
+        }
+
+        /* Draw zones + their devices */
+        const COL_W = 82;   /* px between node centers */
+        const ROW_H = 68;   /* px between rows         */
+        const PAD_X = 36;   /* left margin inside zone  */
+        const PAD_Y = 60;   /* top margin for label row */
+
+        for (const [zoneName, rect] of Object.entries(ZONES)) {
+            const zoneInfra = infra.filter((d) => d.zone === zoneName);
+            const zoneDevices = (byZone[zoneName] || []).concat(zoneInfra.map((d) => ({ ...d, _infra: true })));
+            const hasAlert = zoneDevices.some((d) => rogueMacs.has(d.mac) || d.status === "offline");
+            const g = el("g", {});
+            g.appendChild(el("rect", {
+                x: rect.x, y: rect.y, width: rect.w, height: rect.h,
+                class: "zone-rect" + (hasAlert ? " has-alert" : ""), rx: 10,
+            }));
+            g.appendChild(el("text", { x: rect.x + 14, y: rect.y + 22, class: "zone-label" }, zoneName));
+            const n = zoneDevices.length;
+            g.appendChild(el("text", { x: rect.x + 14, y: rect.y + 38, class: "zone-count" },
+                `${n} device${n === 1 ? "" : "s"}`));
+            svg.appendChild(g);
+
+            const perRow = Math.max(1, Math.floor((rect.w - PAD_X) / COL_W));
+            zoneDevices.forEach((d, i) => {
+                const cx = rect.x + PAD_X + (i % perRow) * COL_W;
+                const cy = rect.y + PAD_Y + Math.floor(i / perRow) * ROW_H;
+                svg.appendChild(deviceNode(d, cx, cy, !d._infra && rogueMacs.has(d.mac), !!d._infra));
+            });
+        }
+
+
+        $("#topo-count").textContent = `${devices.length} clients \u00b7 ${infra.length} infrastructure`;
+    } catch (e) {
+        svg.innerHTML = "";
+        svg.appendChild(el("text", { x: 40, y: 60, fill: "#a79c8c" }, "Unable to load topology data."));
+    }
+}
+
+function deviceNode(d, cx, cy, isRogue, isInfra) {
+    const g = el("g", { class: `node ${d.status || "online"}${isRogue ? " rogue" : ""}`, "data-mac": d.mac || "" });
+    const color = isInfra ? "#82b9d9" : roleColor(d.role);
+    const r = isInfra ? 13 : 10;
+
+    if (isRogue) {
+        g.appendChild(el("circle", { cx, cy, r: 10, fill: "none", stroke: "#d67d68", class: "pulse" }));
+        g.appendChild(el("rect", { x: cx - 46, y: cy - 34, width: 92, height: 13, rx: 3, fill: "#3a1a14" }));
+        g.appendChild(el("text", { x: cx, y: cy - 24, fill: "#d67d68", "text-anchor": "middle", "font-size": "8", "font-weight": "700" }, "UNAUTHORIZED"));
+    } else {
+        g.appendChild(el("circle", { cx, cy, r: 10, fill: "none", stroke: color, class: "pulse" }));
+    }
+    g.appendChild(el("circle", {
+        cx, cy, r, fill: color + "33", stroke: color, class: "body",
+        "stroke-dasharray": d.wireless ? "3 2" : "none",
+    }));
+    g.appendChild(el("text", { x: cx, y: cy + 3, "text-anchor": "middle", "font-size": "7.5", "font-weight": "700", fill: "#efe7d8" }, initials(d.name || d.model)));
+
+    /* Label: truncated, with tooltip for full name */
+    const fullLabel = d.name || d.model || d.mac;
+    const isMac = !d.name && !d.model;
+    const short = trimLabel(shortName(fullLabel), 11);
+    const lbl = el("text", { x: cx, y: cy + r + 12, class: "node-label" + (isMac ? " sensitive" : "") }, short);
+    g.appendChild(lbl);
+
+    /* SVG <title> gives native browser tooltip on hover */
+    const tip = el("title", {}, fullLabel + (d.ip ? " (" + d.ip + ")" : ""));
+    g.appendChild(tip);
+
+    if (d.mac) g.addEventListener("click", () => openDrawer(d.mac));
+    return g;
+}
+
+drawTopology();
+setInterval(drawTopology, 15000);
+window.drawTopology = drawTopology;
+</script>
+{% endblock %}

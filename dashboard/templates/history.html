@@ -1,0 +1,74 @@
+{% extends "base.html" %}
+{% block title %}Activity Log — {{ org_name }}{% endblock %}
+
+{% block content %}
+<h2>Device Activity <span class="count">{{ changes|length }}</span></h2>
+<p class="section-desc">Tracked fields: IP, VLAN, switch port, status. Every change is logged with the previous and new value.</p>
+
+<div class="toolbar">
+    <div class="search-box">
+        <span>⌕</span>
+        <input id="history-search" type="text" placeholder="Filter by MAC or field…">
+        <span class="kbd">/</span>
+    </div>
+    <button class="chip active" data-field="switch_port">port</button>
+    <button class="chip active" data-field="vlan">vlan</button>
+    <button class="chip active" data-field="ip">ip</button>
+    <button class="chip active" data-field="status">status</button>
+    <button class="chip active" data-field="first_seen">first seen</button>
+</div>
+
+<div class="table-wrap history-table">
+<table>
+    <tr><th>Time</th><th>Device (MAC)</th><th>Field</th><th>Previous</th><th></th><th>New</th></tr>
+    {% for c in changes %}
+    <tr class="hist-row" data-field="{{ c['field'] }}" data-mac="{{ c['mac'] }}">
+        <td><span class="time">{{ c['changed_at'][:19].replace('T', ' ') }}</span></td>
+        <td><span class="mac">{{ c['mac'] }}</span></td>
+        <td><span class="field-badge">{{ c['field'] }}</span></td>
+        <td><span class="change-old {{ 'sensitive' if c['field'] == 'ip' }}">{{ c['old_value'] }}</span></td>
+        <td><span class="change-arrow">→</span></td>
+        <td><span class="change-new {{ 'sensitive' if c['field'] == 'ip' }}">{{ c['new_value'] }}</span></td>
+    </tr>
+    {% else %}
+    <tr><td colspan="6" class="section-desc">No changes recorded yet.</td></tr>
+    {% endfor %}
+</table>
+</div>
+
+<h2>Alert History <span class="count">{{ alerts|length }}</span></h2>
+<div class="table-wrap">
+<table>
+    <tr><th>Time</th><th>Type</th><th>Device</th><th>Message</th><th>Status</th></tr>
+    {% for a in alerts %}
+    <tr>
+        <td><span class="time">{{ a['created_at'][:19].replace('T', ' ') }}</span></td>
+        <td><span class="field-badge">{{ a['alert_type']|replace('_', ' ') }}</span></td>
+        <td><span class="mac">{{ a['mac'] }}</span></td>
+        <td><span class="sensitive">{{ a['message'] }}</span></td>
+        <td>{% if a['acknowledged'] %}<span class="field-badge" style="color:#4ade80">acknowledged</span>
+            {% else %}<span class="field-badge" style="color:#fbbf24">open</span>{% endif %}</td>
+    </tr>
+    {% else %}
+    <tr><td colspan="5" class="section-desc">No alerts recorded.</td></tr>
+    {% endfor %}
+</table>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+$("#history-search").oninput = (e) => {
+    const q = e.target.value.toLowerCase();
+    $$(".hist-row").forEach((r) => {
+        r.style.display = (!q || r.dataset.mac.toLowerCase().includes(q) || r.dataset.field.includes(q)) ? "" : "none";
+    });
+};
+$$(".chip[data-field]").forEach((chip) => chip.onclick = () => {
+    chip.classList.toggle("active");
+    const active = new Set($$(".chip.active").map((c) => c.dataset.field));
+    $$(".hist-row").forEach((r) => { r.style.display = active.has(r.dataset.field) ? "" : "none"; });
+});
+$$(".hist-row").forEach((r) => r.onclick = () => openDrawer(r.dataset.mac));
+</script>
+{% endblock %}

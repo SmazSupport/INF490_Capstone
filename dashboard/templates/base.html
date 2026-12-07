@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block title %}{{ org_name }}{% endblock %}</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+    <div class="shell">
+        <aside class="sidebar">
+            <div class="brand">
+                <div class="brand-mark">{{ org_name[:2]|upper }}</div>
+                <div class="brand-copy">
+                    <div class="brand-name">{{ org_name }}</div>
+                    <div class="brand-sub">Network Console</div>
+                </div>
+            </div>
+
+            <div class="prop-card" id="prop-card" data-multi="{{ '1' if multi_property else '' }}">
+                <div class="prop-name" id="prop-name">Property</div>
+                <div class="prop-detail" id="prop-meta"></div>
+                <div class="prop-switch" id="prop-switch"{% if not multi_property %} style="display:none"{% endif %}>Switch property ▾</div>
+                <div class="prop-menu" id="prop-menu"></div>
+            </div>
+
+            <nav class="nav">
+                <a href="/" class="nav-item {{ 'active' if request.path == '/' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+                    <span>Overview</span>
+                </a>
+                <a href="/topology" class="nav-item {{ 'active' if request.path == '/topology' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M12 21s-7-5.4-7-11a7 7 0 0 1 14 0c0 5.6-7 11-7 11z"/><circle cx="12" cy="10" r="2.4"/></svg>
+                    <span>Property Map</span>
+                </a>
+                <a href="/ports" class="nav-item {{ 'active' if request.path == '/ports' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="4" y="4" width="16" height="16" rx="2"/><path d="M9 9h.01M15 9h.01M9 15h.01M15 15h.01"/></svg>
+                    <span>Switch Ports</span>
+                </a>
+                <a href="/history" class="nav-item {{ 'active' if request.path == '/history' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l2.6 2.6"/></svg>
+                    <span>Activity Log</span>
+                </a>
+                <a href="/report" class="nav-item {{ 'active' if request.path == '/report' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M14 3H6a1 1 0 0 0-1 1v16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>
+                    <span>Property Report</span>
+                </a>
+                <a href="/wallboard" class="nav-item {{ 'active' if request.path == '/wallboard' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="4" width="20" height="14" rx="1"/><path d="M8 21h8M12 18v3"/></svg>
+                    <span>NOC Board</span>
+                </a>
+                <a href="/architecture" class="nav-item {{ 'active' if request.path == '/architecture' }}">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1"/></svg>
+                    <span>System</span>
+                </a>
+            </nav>
+
+            <div class="sidebar-foot">
+                <div class="user-chip">
+                    <span class="avatar">{{ current_user.username[:2] }}</span>
+                    <span class="user-id">
+                        <span class="uname">{{ current_user.username }}</span>
+                        <span class="role">{{ current_user.role }}</span>
+                    </span>
+                </div>
+                <form method="post" action="/logout" style="margin:0;">
+                    <button class="logout-btn" type="submit">Sign out</button>
+                </form>
+            </div>
+        </aside>
+
+        <div class="app">
+            <header class="topbar">
+                <div class="crumb">Portfolio <span class="crumb-sep">›</span> <strong id="crumb-prop">Property</strong></div>
+                <div class="topbar-right">
+                    <button class="privacy-toggle" id="privacy-toggle" type="button" title="Blur MAC and IP addresses on screen">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z"/><circle cx="12" cy="12" r="3"/></svg>
+                        <span id="privacy-label">Redact data</span>
+                    </button>
+                    <span id="header-status" class="header-status"><span class="status-dot"></span>All systems operational</span>
+                </div>
+            </header>
+
+            <div class="status-strip" id="status-strip">
+                <span><span class="status-dot"></span>connecting…</span>
+            </div>
+
+            <main class="main">
+                {% block content %}{% endblock %}
+            </main>
+        </div>
+    </div>
+
+    <div class="drawer-backdrop" id="drawer-backdrop"></div>
+    <aside class="drawer" id="drawer">
+        <div class="drawer-head">
+            <span class="title" id="drawer-title">Device</span>
+            <button class="drawer-close" id="drawer-close">✕</button>
+        </div>
+        <div class="drawer-body">
+            <div class="meta-grid" id="drawer-meta"></div>
+            <div class="drawer-section">Notes <span class="drawer-note-saved" id="drawer-note-saved"></span></div>
+            <textarea id="drawer-note" class="drawer-note" placeholder="IT notes — e.g. 'replaced PSU 11/10', 'known contractor laptop'" {% if current_user.role != 'admin' %}readonly{% endif %}></textarea>
+            <div class="drawer-section">Change history</div>
+            <div id="drawer-history"></div>
+            <div class="drawer-section">Alerts</div>
+            <div id="drawer-alerts"></div>
+        </div>
+        <div class="drawer-actions">
+            <button id="drawer-note-save" class="mini-btn">Save note</button>
+            <button id="drawer-block" class="danger">Block device</button>
+            <button id="drawer-whitelist" class="danger">Whitelist device</button>
+        </div>
+    </aside>
+
+    <div class="toast-stack" id="toast-stack"></div>
+
+    <script>window.isAdmin = {{ 'true' if current_user.role == 'admin' else 'false' }};</script>
+    <script src="{{ url_for('static', filename='app.js') }}"></script>
+    {% block scripts %}{% endblock %}
+</body>
+</html>

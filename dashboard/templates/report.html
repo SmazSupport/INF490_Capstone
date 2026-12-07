@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% block title %}Property Report — {{ org_name }}{% endblock %}
+
+{% block content %}
+<div class="report-wrap">
+    <div class="report-head">
+        <div>
+            <div class="report-title">{{ property.get('name', 'GF Property') }}</div>
+            <div class="panel-sub">{{ network.get('name', '') }}</div>
+        </div>
+        <div class="report-meta">
+            <div><b>Weekly Property IT Report</b></div>
+            <div>Generated {{ generated[:19].replace('T', ' ') }} UTC</div>
+            <div>Reporting window: {{ days }} days · {{ polls_count }} polls</div>
+        </div>
+    </div>
+
+    <div class="report-grid">
+        <div class="report-kpi">
+            <div class="k">Devices Online</div>
+            <div class="v">{{ online }}<span style="font-size:0.8rem;color:var(--faint)">/{{ total }}</span></div>
+            <div class="s">{{ ((online / total * 100) if total else 0) | round(1) }}% of inventory</div>
+        </div>
+        <div class="report-kpi">
+            <div class="k">Guest Wi-Fi Peak</div>
+            <div class="v">{{ guest_peak }}</div>
+            <div class="s">{{ guest_now }} connected now · {{ ap_load|length }} access points</div>
+        </div>
+        <div class="report-kpi">
+            <div class="k">WAN Uplink</div>
+            <div class="v" style="font-size:1.1rem">{{ (uplink[0].status|capitalize if uplink else '—') }}</div>
+            <div class="s">{{ (uplink[0].latency if uplink and uplink[0].latency is not none else '—') }} ms latency · backup {{ uplink[1].status if uplink|length > 1 else '—' }}</div>
+        </div>
+        <div class="report-kpi">
+            <div class="k">PCI Segment</div>
+            <div class="v" style="font-size:1.1rem">{{ 'Compliant' if pci.compliant else 'Review' }}</div>
+            <div class="s">{{ pci.online }}/{{ pci.devices }} POS systems · {{ pci.unapproved }} unapproved</div>
+        </div>
+    </div>
+
+    <h2>Segment Health</h2>
+    <div class="table-wrap">
+        <table>
+            <tr><th>Segment</th><th>VLAN</th><th>Online</th><th>Total</th><th>Status</th></tr>
+            {% for role, s in segments.items() %}
+            <tr>
+                <td>{{ s.name }}</td>
+                <td>VLAN {{ s.vlan }}</td>
+                <td>{{ s.online }}</td>
+                <td>{{ s.total }}</td>
+                <td>{{ 'Healthy' if s.online == s.total else ('Degraded' if s.online else 'Down') }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+
+    <h2>Top Talkers (current window)</h2>
+    <div class="table-wrap">
+        <table>
+            <tr><th>Device</th><th>Segment</th><th>Zone</th><th>Downloaded</th><th>Uploaded</th></tr>
+            {% for d in talkers %}
+            <tr>
+                <td{% if not d.name %} class="sensitive"{% endif %}>{{ d.name or d.mac }}</td>
+                <td>{{ d.segment }}</td>
+                <td>{{ d.zone or '—' }}</td>
+                <td>{{ ((d.usage_recv or 0) / 1048576) | round(1) }} GB</td>
+                <td>{{ ((d.usage_sent or 0) / 1024) | round(0) | int }} MB</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+
+    <h2>Infrastructure</h2>
+    <div class="table-wrap">
+        <table>
+            <tr><th>Device</th><th>Model</th><th>Firmware</th><th>Role</th></tr>
+            {% for d in infra %}
+            <tr>
+                <td>{{ d['name'] }}</td>
+                <td>{{ d['model'] }}</td>
+                <td>{{ d['firmware'] or '—' }}</td>
+                <td>{{ {'appliance': 'Gateway / firewall', 'switch': 'Core switch', 'wireless': 'Access point'}.get(d['product_type'], d['product_type']) }}</td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+
+    <h2>Alert Summary — {{ days }} days</h2>
+    <div class="table-wrap">
+        <table>
+            <tr><th>Type</th><th>Count</th></tr>
+            {% for t, n in alerts_by_type.items() %}
+            <tr><td>{{ t|replace('_', ' ') }}</td><td>{{ n }}</td></tr>
+            {% else %}
+            <tr><td colspan="2">No alerts in window.</td></tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+<button class="print-btn" onclick="window.print()">Print / Save PDF</button>
+{% endblock %}
